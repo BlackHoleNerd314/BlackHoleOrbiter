@@ -26,7 +26,7 @@ Three physical regimes, three ingredients, all in the same loop, all exact in th
 
 **Special relativity** — the Lorentz group is generated, not approximated. `lorentz_transform_matrix` exponentiates the generator
 
-$$M = \begin{pmatrix} 0 & K_x & K_y & K_z \\ K_x & 0 & -J_z & J_y \\ K_y & J_z & 0 & -J_x \\ K_z & -J_y & J_x & 0 \end{pmatrix}$$
+$$M = \begin{pmatrix} 0 & K_x & K_y & K_z && K_x & 0 & -J_z & J_y && K_y & J_z & 0 & -J_x && K_z & -J_y & J_x & 0 \end{pmatrix}$$
 
 so boosts and rotations are proper one-parameter subgroups of $$SO(1,3)$$, closed under composition and inverted exactly by the metric conjugation $$\Lambda^{-1} = \eta\Lambda^{T}\eta$$. Four-velocities are normalized to $$u^\mu u_\mu = -1$$; four-spins to $$j^\mu j_\mu = +1$$ and held orthogonal to the worldline. Rapidity is computed with $$\operatorname{artanh}$$, so no boost ever exceeds $$c$$.
 
@@ -51,7 +51,7 @@ The three constants span a cube whose corners are the eight possible combination
 | SR + QM ($$c\hbar$$) | Guided diffusion with the metric flattened. |
 | Gravity + QM ($$G\hbar$$) | Guided diffusion in the static field: the non-relativistic quantum-gravity corner. |
 | All three ($$cG\hbar$$) | The default. Kerr black holes, Lorentz boosts, retarded light, and Nelson noise, every frame. |
-| Vacuum | Everything off: an empty sky. |
+| Vacuum | Everything off: simple Galilean drift only. |
 
 There is no corner of the cube that the step cannot express, because the step is written as a sum of terms rather than as a choice of mode. Every scene, every frame, and every keypress lives somewhere on the cube's interior, and moving around inside it is continuous.
 
@@ -138,7 +138,7 @@ The result is that the whole cube — relativity, gravity, quantum mechanics, un
 
 The camera is the observer, and the observer is a particle. Its four-velocity is boosted by WASD and Space/Shift, and a world rotation matrix built from integrated Lorentz generators turns the whole sky. Every visible event is transformed into the observer's frame, projected by perspective at a 540-pixel focal length, and drawn as a disc.
 
-- **Brightness** is the change in the source's retarded proper time between frames — combined Doppler and gravitational beaming, plus time dilation. Approaching holes blaze; receding holes fade.
+- **Brightness** is the change in the source's retarded proper time between frames — combined Doppler and gravitational beaming, plus gravitational time dilation. Approaching holes blaze; receding holes fade.
 - **Radius** scales with mass over distance, so nearer and heavier holes are larger.
 - Everything behind the observer is culled by the sign of the forward coordinate.
 
@@ -154,7 +154,7 @@ The camera is the observer, and the observer is a particle. Its four-velocity is
 | `Left` `Right` `Up` `Down` | Yaw and pitch |
 | `Q` / `E` | Roll |
 | `T` / `G` | Time step up / down |
-| `Y` / `H` | Rotation rate up / down |
+| `Y` / `H` | Scale space up / down |
 | `U` / `J` | Observer mass up / down |
 | `F1` | Scene menu |
 | `Esc` | Close menu |
