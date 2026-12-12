@@ -26,7 +26,7 @@ Three physical regimes, three ingredients, all in the same loop, all exact in th
 
 **Special relativity** — the Lorentz group is generated, not approximated. `lorentz_transform_matrix` exponentiates the generator
 
-$$M = \begin{pmatrix} 0 & K_x & K_y & K_z && K_x & 0 & -J_z & J_y && K_y & J_z & 0 & -J_x && K_z & -J_y & J_x & 0 \end{pmatrix}$$
+$$M = \begin{pmatrix} 0 & K_x & K_y & K_z &,& K_x & 0 & -J_z & J_y &,& K_y & J_z & 0 & -J_x &,& K_z & -J_y & J_x & 0 \end{pmatrix}$$
 
 so boosts and rotations are proper one-parameter subgroups of $$SO(1,3)$$, closed under composition and inverted exactly by the metric conjugation $$\Lambda^{-1} = \eta\Lambda^{T}\eta$$. Four-velocities are normalized to $$u^\mu u_\mu = -1$$; four-spins to $$j^\mu j_\mu = +1$$ and held orthogonal to the worldline. Rapidity is computed with $$\{artanh}$$, so no boost ever exceeds $$c$$.
 
