@@ -1,4 +1,3 @@
-from __future__ import annotations
 import numpy as np
 from scipy.linalg import expm
 import pygame
@@ -208,10 +207,15 @@ class Particle:
                     f_lo = f_mid
             t_ret = 0.5 * (t_lo + t_hi)
         return self.interpolate_at(t_ret)
-def compute_acceleration(particle: Particle,
-                         sources: list) -> tuple:
+def QuantumRestWave(pos4: np.ndarray, M:float) -> complex:
+    B = ((M*pos4[0])-(M**5*pos4[0]/2))
+    A = (-M**3*np.sqrt(pos4[1]**2+pos4[2]**2+pos4[3]**2))
+    return np.exp(A+B*1j)
+def acceleration_and_quantum_wave(particle: Particle,
+                         sources: list, pos4_eps: np.ndarray) -> tuple:
     du_total = np.zeros(4)
     dj_total = np.zeros(4)
+    Psi = 0 + 0j
     for src in sources:
         x_ret, u_ret, j_ret, lam_ret = src.retarded_position(particle.pos)
         v3_src = three_velocity_from_4velocity(u_ret)
@@ -228,9 +232,12 @@ def compute_acceleration(particle: Particle,
         else:
             spin_unit = np.array([0.0, 0.0, 1.0])
         R_to_z, R_from_z = rotation_to_align_spin(spin_unit)
+        Q_dx_src = Lambda_to_src @ ((particle.pos + pos4_eps) - x_ret)
         dx_rot = R_to_z @ dx_src
         u_rot = R_to_z @ u_part
         j_rot = R_to_z @ j_part
+        Q_dx_rot = R_to_z @ Q_dx_src
+        Psi += QuantumRestWave(Q_dx_rot, src.mass)
         x_rel = dx_rot[1:4]
         u_rot[1:4] *=-1
         j_rot[0] *=-1
@@ -241,8 +248,24 @@ def compute_acceleration(particle: Particle,
         dj_src_frame = R_from_z @ dj_rot
         du_total += Lambda_from_src @ du_src_frame
         dj_total += Lambda_from_src @ dj_src_frame
-    return du_total, dj_total
-def Quantum(particle: Particle, dlambda: float):
+    return du_total, dj_total, Psi
+def QuantumPath(particle, sources, M:float) -> np.ndarray:
+    _, _, Psi0 = acceleration_and_quantum_wave(particle, sources, np.array([0, 0, 0, 0]))
+    _, _, PsiT = acceleration_and_quantum_wave(particle, sources, np.array([1, 0, 0, 0]))
+    _, _, PsiX = acceleration_and_quantum_wave(particle, sources, np.array([0, 1, 0, 0]))
+    _, _, PsiY = acceleration_and_quantum_wave(particle, sources, np.array([0, 0, 1, 0]))
+    _, _, PsiZ = acceleration_and_quantum_wave(particle, sources, np.array([0, 0, 0, 1]))
+    Dpsi = np.array([0,0,0,0], dtype = complex)
+    eps = 1e-9
+    Dpsi[0] = PsiT-Psi0
+    Dpsi[1] = PsiX-Psi0
+    Dpsi[2] = PsiY-Psi0
+    Dpsi[3] = PsiZ-Psi0
+    phase_complex = Dpsi / (M*Psi0 + eps)
+    u = np.real(phase_complex)
+    v = np.imag(phase_complex)
+    return v+u
+def QuantumNoise(particle: Particle, dlambda: float) -> np.ndarray:
     M = particle.mass
     v4 = particle.vel
     v3 = three_velocity_from_4velocity(v4)
@@ -255,13 +278,22 @@ def Quantum(particle: Particle, dlambda: float):
     Lambda_from_rest = boost_matrix_from_3vel(v3)
     dX4 = Lambda_from_rest @ deltaX
     return dX4
+def flatten_quantum_velocity(vel4: np.ndarray, Q_vel4: np.ndarray) -> np.ndarray:
+    v3 = three_velocity_from_4velocity(vel4)
+    Lambda_to_rest = boost_matrix_from_3vel(-v3)
+    Q_rest = Lambda_to_rest @ Q_vel4
+    rest = Lambda_to_rest @ vel4
+    Q_rest[0] = 0
+    return lorentz_inverse(Lambda_to_rest) @ (Q_rest + rest)
 def euler_step(particle: Particle, dlambda: float,
                sources: list) -> None:
-    dX4 = Quantum(particle, dlambda)
+    dX4 = QuantumNoise(particle, dlambda)
     particle.pos += dX4
-    du, dj = compute_acceleration(particle, sources)
+    du, dj, _ = acceleration_and_quantum_wave(particle, sources, np.array([0,0,0,0]))
     particle.vel = particle.vel + du * dlambda
     particle.spin = particle.spin + dj * dlambda
+    Q_vel = QuantumPath(particle, sources, particle.mass)
+    particle.vel = flatten_quantum_velocity(particle.vel, Q_vel)
     particle.pos = particle.pos + particle.vel * dlambda
     particle.proper_time += dlambda
     particle.record()
@@ -736,7 +768,7 @@ def run_blackhole_demo():
     return particles, observer_name, dlambda
 def domain_test():
     M = 1
-    r0 = 100
+    r0 = 10
     v_c = math.sqrt(M / r0)
     p1 = Particle(
         pos4=np.array([0.0, 0.0, -15 * r0, 0.0]),
@@ -997,3 +1029,19 @@ if __name__ == "__main__":
     play()
     pygame.quit()
     sys.exit()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
