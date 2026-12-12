@@ -239,11 +239,11 @@ def acceleration_and_quantum_wave(particle: Particle,
         Q_dx_rot = R_to_z @ Q_dx_src
         Psi += QuantumRestWave(Q_dx_rot, src.mass)
         x_rel = dx_rot[1:4]
-        u_rot[1:4] *=-1
-        j_rot[0] *=-1
+        u_rot0 = - metric() @ u_rot
+        j_rot0 = metric() @ j_rot
         Gamma = christoffel_fd(x_rel, src.mass, spin_a)
-        du_rot = geodesic_acceleration(u_rot, Gamma)
-        dj_rot = geodesic_spin_transport(j_rot, u_rot, Gamma)
+        du_rot = geodesic_acceleration(u_rot0, Gamma)
+        dj_rot = geodesic_spin_transport(j_rot0, u_rot0, Gamma)
         du_src_frame = R_from_z @ du_rot
         dj_src_frame = R_from_z @ dj_rot
         du_total += Lambda_from_src @ du_src_frame
