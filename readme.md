@@ -28,7 +28,7 @@ Three physical regimes, three ingredients, all in the same loop, all exact in th
 
 $$M = \begin{pmatrix} 0 & K_x & K_y & K_z && K_x & 0 & -J_z & J_y && K_y & J_z & 0 & -J_x && K_z & -J_y & J_x & 0 \end{pmatrix}$$
 
-so boosts and rotations are proper one-parameter subgroups of $$SO(1,3)$$, closed under composition and inverted exactly by the metric conjugation $$\Lambda^{-1} = \eta\Lambda^{T}\eta$$. Four-velocities are normalized to $$u^\mu u_\mu = -1$$; four-spins to $$j^\mu j_\mu = +1$$ and held orthogonal to the worldline. Rapidity is computed with $$\operatorname{artanh}$$, so no boost ever exceeds $$c$$.
+so boosts and rotations are proper one-parameter subgroups of $$SO(1,3)$$, closed under composition and inverted exactly by the metric conjugation $$\Lambda^{-1} = \eta\Lambda^{T}\eta$$. Four-velocities are normalized to $$u^\mu u_\mu = -1$$; four-spins to $$j^\mu j_\mu = +1$$ and held orthogonal to the worldline. Rapidity is computed with $$\{artanh}$$, so no boost ever exceeds $$c$$.
 
 **Newtonian gravity** — the weak-field, slow-motion limit is the leading behaviour of the Kerr–Schild field: for $$M/r \ll 1$$ the acceleration reduces to $$\ddot{\mathbf x} = -M\mathbf x/r^3$$, and the far field of a cluster is the vector sum of its members. The relativistic corrections are all still there in the same term; they are simply small where Newton says they should be small.
 
