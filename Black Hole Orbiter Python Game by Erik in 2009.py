@@ -3,6 +3,9 @@ from scipy.linalg import expm
 import pygame
 import math
 import sys
+Relativity = True
+Gravity = True
+Quantum = True
 def metric() -> np.ndarray:
     return np.diag([-1.0, 1.0, 1.0, 1.0])
 def lorentz_transform_matrix(Kx: float, Ky: float, Kz: float,
@@ -208,8 +211,22 @@ class Particle:
             t_ret = 0.5 * (t_lo + t_hi)
         return self.interpolate_at(t_ret)
 def QuantumRestWave(pos4: np.ndarray, M:float) -> complex:
-    B = ((M*pos4[0])-(M**5*pos4[0]/2))
-    A = (-M**3*np.sqrt(pos4[1]**2+pos4[2]**2+pos4[3]**2))
+    B2 = (M * pos4[0])
+    A2 = 0
+    B1 = - (M ** 5 * pos4[0] / 2)
+    A1 = (-M ** 3 * np.sqrt(pos4[1] ** 2 + pos4[2] ** 2 + pos4[3] ** 2))
+    if Relativity and Gravity:
+        B = B1 + B2
+        A = A1 + A2
+    elif Relativity and not Gravity:
+        B = B2
+        A = A2
+    elif Gravity and not Relativity:
+        B = B1
+        A = A1
+    elif not Gravity and not Relativity:
+        B = 0
+        A = 0
     return np.exp(A+B*1j)
 def acceleration_and_quantum_wave(particle: Particle,
                          sources: list, pos4_eps: np.ndarray) -> tuple:
@@ -256,45 +273,54 @@ def QuantumPath(particle, sources, M:float) -> np.ndarray:
     _, _, PsiY = acceleration_and_quantum_wave(particle, sources, np.array([0, 0, 1, 0]))
     _, _, PsiZ = acceleration_and_quantum_wave(particle, sources, np.array([0, 0, 0, 1]))
     Dpsi = np.array([0,0,0,0], dtype = complex)
-    eps = 1e-9
     Dpsi[0] = PsiT-Psi0
     Dpsi[1] = PsiX-Psi0
     Dpsi[2] = PsiY-Psi0
     Dpsi[3] = PsiZ-Psi0
-    phase_complex = Dpsi / (M*Psi0 + eps)
+    phase_complex = - metric() @ Dpsi / (M*(Psi0+1))
     u = np.real(phase_complex)
     v = np.imag(phase_complex)
     return v+u
 def QuantumNoise(particle: Particle, dlambda: float) -> np.ndarray:
     M = particle.mass
     v4 = particle.vel
-    v3 = three_velocity_from_4velocity(v4)
     dr = np.sqrt(dlambda / M)
     deltaX = np.zeros((4))
     deltaX[0] = 0
     deltaX[1] = np.random.normal() * dr
     deltaX[2] = np.random.normal() * dr
     deltaX[3] = np.random.normal() * dr
-    Lambda_from_rest = boost_matrix_from_3vel(v3)
+    v3 = three_velocity_from_4velocity(v4)
+    if Relativity:
+        Lambda_from_rest = boost_matrix_from_3vel(v3)
+    else:
+        Lambda_from_rest = np.eye(4)
     dX4 = Lambda_from_rest @ deltaX
     return dX4
-def flatten_quantum_velocity(vel4: np.ndarray, Q_vel4: np.ndarray) -> np.ndarray:
+def flatten_quantum_velocity(vel4: np.ndarray, Q_vel4: np.ndarray, dlambda) -> np.ndarray:
     v3 = three_velocity_from_4velocity(vel4)
-    Lambda_to_rest = boost_matrix_from_3vel(-v3)
+    if Relativity:
+        Lambda_to_rest = boost_matrix_from_3vel(-v3)
+    else:
+        Lambda_to_rest = np.eye(4)
     Q_rest = Lambda_to_rest @ Q_vel4
     rest = Lambda_to_rest @ vel4
     Q_rest[0] = 0
-    return lorentz_inverse(Lambda_to_rest) @ (Q_rest + rest)
+    dx4 = lorentz_inverse(Lambda_to_rest) @ (Q_rest + rest) * dlambda
+    return dx4
 def euler_step(particle: Particle, dlambda: float,
                sources: list) -> None:
-    dX4 = QuantumNoise(particle, dlambda)
-    particle.pos += dX4
-    du, dj, _ = acceleration_and_quantum_wave(particle, sources, np.array([0,0,0,0]))
-    particle.vel = particle.vel + du * dlambda
-    particle.spin = particle.spin + dj * dlambda
-    Q_vel = QuantumPath(particle, sources, particle.mass)
-    particle.vel = flatten_quantum_velocity(particle.vel, Q_vel)
-    particle.pos = particle.pos + particle.vel * dlambda
+    if Gravity:
+        du, dj, _ = acceleration_and_quantum_wave(particle, sources, np.zeros(4))
+        particle.vel = particle.vel + du * dlambda
+        particle.spin = particle.spin + dj * dlambda
+    if Quantum:
+        Q_vel = QuantumPath(particle, sources, particle.mass)
+        dx4 = flatten_quantum_velocity(particle.vel, Q_vel, dlambda)
+        dX4 = dx4 + QuantumNoise(particle, dlambda)
+        particle.pos += dX4
+    else:
+        particle.pos += particle.vel * dlambda
     particle.proper_time += dlambda
     particle.record()
 def advance_to_coord_time(particle: Particle, t_target: float,
@@ -309,25 +335,36 @@ def build_observer_view(observer: Particle,
         ghosts = []
     x_obs = observer.pos.copy()
     u_obs = observer.vel.copy()
-    v3_obs = three_velocity_from_4velocity(u_obs)
-    Lambda_to_obs = boost_matrix_from_3vel(-v3_obs)
+    if Relativity:
+        v3_obs = three_velocity_from_4velocity(u_obs)
+        Lambda_to_obs = boost_matrix_from_3vel(-v3_obs)
+        candidates = list(particles) + list(ghosts)
+    else:
+        Lambda_to_obs = np.eye(4)
+        candidates = list(particles)
     events = []
-    candidates = list(particles) + list(ghosts)
     for src in candidates:
         if src is observer:
             continue
-        x_ret, u_ret, j_ret, lam_ret = src.retarded_position(x_obs)
-        t_ret = float(x_ret[0])
-        if src.birth_time is not None:
-            if t_ret < src.birth_time + 1e-8:
-                continue
-            if abs(t_ret - src.cache_t_min) < 1e-8:
-                continue
-        if src.death_time is not None:
-            if t_ret >= src.death_time - 1e-6:
-                continue
-            if t_ret >= src.cache_t_max - 1e-6:
-                continue
+        if Relativity:
+            x_ret, u_ret, j_ret, lam_ret = src.retarded_position(x_obs)
+            t_ret = float(x_ret[0])
+            if src.birth_time is not None:
+                if t_ret < src.birth_time + 1e-8:
+                    continue
+                if abs(t_ret - src.cache_t_min) < 1e-8:
+                    continue
+            if src.death_time is not None:
+                if t_ret >= src.death_time - 1e-6:
+                    continue
+                if t_ret >= src.cache_t_max - 1e-6:
+                    continue
+        else:
+            x_ret = src.pos
+            u_ret = src.vel
+            j_ret = src.spin
+            lam_ret = x_obs[0]
+            t_ret = float(lam_ret)
         dx_lab = x_ret - x_obs
         dx_obs = Lambda_to_obs @ dx_lab
         U_obs = Lambda_to_obs @ u_ret
@@ -344,6 +381,44 @@ def build_observer_view(observer: Particle,
             't_ret': t_ret,
         })
     return events
+def newtonian_gravity(particle: Particle,
+                         sources: list) -> np.ndarray:
+    du_total = np.zeros(4)
+    for src in sources:
+        dx_src = (particle.pos - src.pos)[1:4]
+        r = np.linalg.norm(dx_src)
+        du = np.zeros(4)
+        du[1:4] = - src.mass * dx_src / r**3
+        du_total += du
+    return du_total
+def newton_step(particle: Particle,
+               sources: list, dlambda: float) -> None:
+    if Gravity:
+        du = newtonian_gravity(particle, sources)
+        particle.vel = particle.vel + du * dlambda
+    particle.vel[0] = 1
+    if Quantum:
+        Q_vel = QuantumPath(particle, sources, particle.mass)
+        dx4 = flatten_quantum_velocity(particle.vel, Q_vel, dlambda)
+        dX4 = dx4 + QuantumNoise(particle, dlambda)
+        particle.pos += dX4
+    else:
+        particle.pos = particle.pos + particle.vel * dlambda
+    particle.proper_time += dlambda
+    particle.pos[0] = particle.proper_time
+def rebase_newtonian_observer(particles: list, observer_name: str):
+    particles_by_name = {p.name: p for p in particles}
+    observer = particles_by_name[observer_name]
+    v3_obs = observer.vel[1:4]
+    x3_obs = observer.pos[1:4]
+    for p in particles:
+        p.vel[1:4] -= v3_obs
+        p.pos[1:4] -= x3_obs
+        p.vel[0] = 1
+        p.pos[0] = observer.pos[0]
+    observer.vel = np.array([1,0,0,0])
+    observer.pos[1:4] = np.array([0,0,0])
+    return particles
 def run_nbody_step(particles: list,
                    ghosts: list,
                    observer_name: str,
@@ -351,12 +426,18 @@ def run_nbody_step(particles: list,
     particles_by_name = {p.name: p for p in particles}
     observer = particles_by_name[observer_name]
     other_particles = [p for p in particles if p is not observer]
-    euler_step(observer, dlambda, other_particles)
-    t_target = observer.coord_time
-    for p in other_particles:
-        p_sources = [q for q in particles if q is not p]
-        advance_to_coord_time(p, t_target, dlambda, p_sources)
+    if Relativity:
+        euler_step(observer, dlambda, other_particles)
+        t_target = observer.coord_time
+        for p in other_particles:
+            p_sources = [q for q in particles if q is not p]
+            advance_to_coord_time(p, t_target, dlambda, p_sources)
+    else:
+        for p in particles:
+            p_sources = [q for q in particles if q is not p]
+            newton_step(p , p_sources , dlambda)
     view_events = build_observer_view(observer, particles, ghosts)
+    t_target = observer.coord_time
     return view_events, t_target, particles, ghosts
 def rebind_observer(observer, particles):
     if observer in particles:
@@ -451,7 +532,6 @@ def merge_particles_tetrad(p1: Particle, p2: Particle) -> Particle:
     p2.children.append(merged)
     return merged
 def horizon_radius(p: Particle) -> float:
-    # simple spin-zero plunge radius, not a merger criterion
     M = p.mass
     return 2 * M
 def check_merger_condition(p1: Particle, p2: Particle) -> bool:
@@ -537,6 +617,61 @@ def prune_ghosts(ghosts, observer):
         if t_ret < g.death_time - 1e-6 and t_ret < g.cache_t_max - 1e-6:
             alive_ghosts.append(g)
     return alive_ghosts
+def _composite_transform(observer: Particle):
+    u_obs = observer.vel.copy()
+    v3_obs = three_velocity_from_4velocity(u_obs)
+    Lambda_to_obs = boost_matrix_from_3vel(-v3_obs)
+    return Lambda_to_obs
+def _transform_entry(entry: dict, L: np.ndarray, x_obs: np.ndarray) -> dict:
+    pos_rel = entry["pos"] - x_obs
+    pos_new = L @ pos_rel
+    vel_new = L @ entry["vel"]
+    spin_new = L @ entry["spin"]
+    return {
+        "t": float(pos_new[0]),
+        "pos": pos_new.copy(),
+        "vel": vel_new.copy(),
+        "spin": spin_new.copy(),
+        "lam": entry["lam"],
+    }
+def rebase_caches(particles, ghosts, observer_name, reinit_observer_spin=True):
+    particles_by_name = {p.name: p for p in particles}
+    if observer_name not in particles_by_name:
+        raise ValueError(f"Observer '{observer_name}' not found in particles")
+    observer = particles_by_name[observer_name]
+    x_obs = observer.pos.copy()
+    L = _composite_transform(observer)
+    all_bodies = list(particles) + list(ghosts)
+    for body in all_bodies:
+        if not body._cache:
+            continue
+        new_cache = [_transform_entry(e, L, x_obs) for e in body._cache]
+        new_cache.sort(key=lambda e: e["t"])
+        body._cache = new_cache
+        last = new_cache[-1]
+        body.pos = last["pos"].copy()
+        body.vel = last["vel"].copy()
+        body.spin = last["spin"].copy()
+        body.proper_time = last["lam"]
+        if body.birth_time is not None:
+            body.birth_time = new_cache[0]["t"]
+        if body.death_time is not None:
+            body.death_time = new_cache[-1]["t"]
+    observer.pos = np.array([0.0, 0.0, 0.0, 0.0])
+    observer.vel = np.array([1.0, 0.0, 0.0, 0.0])
+    if reinit_observer_spin:
+        observer.spin = Initialize_spin_vector(observer.spin.copy(), observer.vel)
+    observer.proper_time = 0.0
+    observer.birth_time = 0.0
+    if observer._cache:
+        observer._cache[-1] = {
+            "t": 0.0,
+            "pos": observer.pos.copy(),
+            "vel": observer.vel.copy(),
+            "spin": observer.spin.copy(),
+            "lam": observer.proper_time,
+        }
+    return particles, ghosts
 class SceneMenu:
     def __init__(self):
         self.active = False
@@ -660,8 +795,8 @@ def run_example():
     dlambda = 10
     return particles, observer_name, dlambda
 def run_cube_demo():
-    M = 10
-    r = 2000
+    M = 0.1
+    r = 10**13
     vel4 = four_velocity_from_3velocity((0, 0, 0))
     spin = np.array([
         0.0,
@@ -735,7 +870,7 @@ def run_cube_demo():
     p7.birth_time = p7.pos[0]
     p8 = Particle(
         pos4=np.array([0.0, 0, 0, -5 * r]),
-        vel4=four_velocity_from_3velocity((0.0, 0.0, -0.01)),
+        vel4=four_velocity_from_3velocity((0.0, 0.0, 0.0)),
         mass=M,
         spin4=np.array([0.0, 0.0, 0.0, 1.0]),
         name="p8",
@@ -743,7 +878,7 @@ def run_cube_demo():
     p8.birth_time = p8.pos[0]
     particles = [p0, p1, p2, p3, p4, p5, p6, p7, p8]
     observer_name = "p8"
-    dlambda = 50
+    dlambda = 10**15
     return particles, observer_name, dlambda
 def run_blackhole_demo():
     p1 = Particle(
@@ -813,6 +948,51 @@ def initialize_scene(scene_number):
             f"Unknown scene {scene_number}. Available scenes: {available}"
         )
     return scene_builder()
+def ResetScale(particles, ghosts, observer_name, dlambda, R0, T,R,M):
+    particles_by_name = {p.name: p for p in particles}
+    observer = particles_by_name[observer_name]
+    view_events = build_observer_view(observer, particles, ghosts)
+    for p in particles:
+        p._cache.clear()
+    for g in ghosts:
+        g._cache.clear()
+    events_by_name = {ev['name']: ev for ev in view_events}
+    for p in particles + ghosts:
+        if p is observer:
+            continue
+        ev = events_by_name.get(p.name)
+        if ev is None:
+            continue
+        pos = np.asarray(R0 @ ev["x4_obs"], dtype=np.float64)
+        vel = np.asarray(R0 @ ev["v4_obs"], dtype=np.float64)
+        spin = np.asarray(R0 @ ev["j4_obs"], dtype=np.float64)
+        mass = float(ev["src_mass"])
+        pos[1:4] *= R
+        vel[1:4] *= (R / T)
+        spin[0] *= (R * R / T)
+        pos[0] *= T
+        spin[1:4] *= R
+        mass *= M
+        p.pos = pos
+        p.vel = vel
+        p.spin = spin
+        p.mass = mass
+        p.proper_time = 0.0
+        p.pos[0] = - np.linalg.norm(p.pos[1:4])
+        p.birth_time = p.pos[0]
+        p.spin = Initialize_spin_vector(p.spin, p.vel)
+    observer.pos = np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    observer.vel = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    observer.spin = Initialize_spin_vector(
+        np.zeros(4, dtype=np.float64), observer.vel
+    )
+    observer.proper_time = 0.0
+    observer.birth_time = 0.0
+    for p in particles:
+        p.record()
+    for g in ghosts:
+        g.record()
+    return particles, observer_name, dlambda
 def Start():
     pygame.init()
     width, height = 720, 480
@@ -831,9 +1011,10 @@ def Start():
     R0 = np.eye(4)
     boost_strength = 0.06
     rot_strength = 0.001
-    return screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, Y, Z, R0, boost_strength, rot_strength, particles, observer_name, dlambda, width, height
+    DomainKey = 0
+    return screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, Y, Z, R0, boost_strength, rot_strength, particles, observer_name, dlambda, width, height, DomainKey
 def Update(screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, Y, Z, R0, boost_strength, rot_strength,
-           particles, observer_name, dlambda, width, height):
+           particles, observer_name, dlambda, width, height, DomainKey):
     keys = pygame.key.get_pressed()
     T01 = 1
     R01 = 1
@@ -870,9 +1051,14 @@ def Update(screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, 
     if np.linalg.norm(boost_input) > 1e-6:
         body_dir = boost_input / np.linalg.norm(boost_input)
         world_dir = body_dir[0] * X + body_dir[1] * Y + body_dir[2] * Z
-        Boost = boost_matrix_from_3vel(world_dir * boost_strength)
-        observer.vel = Boost @ observer.vel
-        observer.spin = Boost @ observer.spin
+        boost_vel3 = world_dir * boost_strength
+        Boost = boost_matrix_from_3vel(boost_vel3)
+        if Relativity:
+            observer.vel = Boost @ observer.vel
+            observer.spin = Boost @ observer.spin
+        else:
+            observer.vel = observer.vel.astype(np.float64)
+            observer.vel[1:4] += boost_vel3
     if np.linalg.norm(rot_input) > 1e-6:
         body_dir0 = rot_input / np.linalg.norm(rot_input)
         w_body += body_dir0 * rot_strength / dlambda
@@ -880,14 +1066,22 @@ def Update(screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, 
     Y = R3 @ Y
     Z = R3 @ Z
     observer.spin = np.array((0.0, w_world[0], w_world[1], w_world[2]))
-    observer.vel = normalize_4velocity(observer.vel)
-    observer.spin = Initialize_spin_vector(observer.spin, observer.vel)
+    if Relativity:
+        observer.vel = normalize_4velocity(observer.vel)
+        observer.spin = Initialize_spin_vector(observer.spin, observer.vel)
+    else:
+        observer.vel[0] = 1.0
     view_events, t_obs, particles, ghosts = run_nbody_step(
         particles, ghosts, observer_name, dlambda)
-    particles, ghosts = apply_mergers(particles, ghosts)
-    observer = rebind_observer(observer, particles)
     observer_name = observer.name
-    ghosts = prune_ghosts(ghosts, observer)
+    if Relativity and Gravity:
+        particles, ghosts = apply_mergers(particles, ghosts)
+        observer = rebind_observer(observer, particles)
+        ghosts = prune_ghosts(ghosts, observer)
+    if Relativity:
+        particles, ghosts = rebase_caches(particles, ghosts, observer_name)
+    else:
+        particles = rebase_newtonian_observer(particles, observer_name)
     screen.fill((0, 0, 0))
     for ev in view_events:
         name = ev['name']
@@ -917,7 +1111,7 @@ def Update(screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, 
     pygame.display.flip()
     clock.tick(60)
     frame_idx += 1
-    return screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, Y, Z, R0, boost_strength, rot_strength, particles, observer_name, dlambda, width, height
+    return screen, clock, ghosts, frame_idx, observer, prev_lambdas, w_body, X, Y, Z, R0, boost_strength, rot_strength, particles, observer_name, dlambda, width, height, DomainKey
 def play():
     (
         screen,
@@ -938,6 +1132,7 @@ def play():
         dlambda,
         width,
         height,
+        DomainKey,
     ) = Start()
     running = True
     scene_menu = SceneMenu()
@@ -1004,6 +1199,7 @@ def play():
             dlambda,
             width,
             height,
+            DomainKey,
         ) = Update(
             screen,
             clock,
@@ -1023,6 +1219,7 @@ def play():
             dlambda,
             width,
             height,
+            DomainKey,
         )
     return
 if __name__ == "__main__":
